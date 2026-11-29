@@ -12,6 +12,9 @@ tsnative-mir = { path = "../mir" }
 tsnative-syntax = { path = "../syntax" }
 tsnative-typecheck = { path = "../typecheck" }
 
+[dev-dependencies]
+tsnative-conformance = { path = "../conformance" }
+
 [[bin]]
 name = "tsnative"
 path = "src/main.rs"

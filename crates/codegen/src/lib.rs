@@ -119,12 +119,19 @@ fn emit_block(
                         "  {instruction_name} = fcmp olt double {left_operand}, {right_operand}"
                     )
                     .unwrap(),
-                    BinaryOperator::Equal => writeln!(
-                        output,
-                        "  {instruction_name} = fcmp oeq {} {left_operand}, {right_operand}",
-                        llvm_type(left_type)
-                    )
-                    .unwrap(),
+                    BinaryOperator::Equal => {
+                        let comparison = if left_type == Type::Boolean {
+                            "icmp eq"
+                        } else {
+                            "fcmp oeq"
+                        };
+                        writeln!(
+                            output,
+                            "  {instruction_name} = {comparison} {} {left_operand}, {right_operand}",
+                            llvm_type(left_type)
+                        )
+                        .unwrap();
+                    }
                 }
                 instruction_name
             }
@@ -271,6 +278,25 @@ mod tests {
         assert!(llvm.contains("fcmp olt double"));
         assert!(llvm.contains("call double @tsnative_fib"));
         assert!(llvm.contains("br i1"));
+    }
+
+    #[test]
+    fn emits_boolean_equality_as_integer_compare() {
+        let source = "function main(): number { if ((1 < 2) == (3 < 4)) { return 1; } return 0; }";
+        let syntax = parse(source).unwrap();
+        let typed = check(&syntax).unwrap();
+        let mir = lower(&typed).unwrap();
+        let llvm = emit(&mir).unwrap();
+        assert!(llvm.contains("icmp eq i1"));
+        assert!(!llvm.contains("fcmp oeq i1"));
+    }
+
+    #[test]
+    fn emits_target_triple() {
+        let source = "function main(): number { return 1; }";
+        let syntax = parse(source).unwrap();
+        let typed = check(&syntax).unwrap();
+        let mir = lower(&typed).unwrap();
 
         let targeted = emit_for_target(&mir, Some("x86_64-apple-darwin")).unwrap();
         assert!(targeted.contains("target triple = \"x86_64-apple-darwin\""));

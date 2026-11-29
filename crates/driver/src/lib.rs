@@ -7,9 +7,22 @@ pub struct Target {
 
 impl Target {
     pub fn host() -> Self {
+        let triple = if cfg!(all(target_arch = "x86_64", target_os = "macos")) {
+            "x86_64-apple-darwin"
+        } else if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
+            "aarch64-apple-darwin"
+        } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
+            "x86_64-unknown-linux-gnu"
+        } else {
+            "unsupported-host"
+        };
         Self {
-            triple: "x86_64-apple-darwin".to_owned(),
+            triple: triple.to_owned(),
         }
+    }
+
+    pub fn uses_lld(&self) -> bool {
+        self.triple.contains("-linux-")
     }
 
     pub fn parse(triple: &str) -> Result<Self, TargetError> {
@@ -64,5 +77,10 @@ mod tests {
     #[test]
     fn rejects_unknown_target_triples() {
         assert!(Target::parse("wasm32-unknown-unknown").is_err());
+    }
+
+    #[test]
+    fn host_triple_is_a_supported_target() {
+        assert!(Target::parse(Target::host().triple()).is_ok());
     }
 }

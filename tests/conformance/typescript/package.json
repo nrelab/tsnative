@@ -1,0 +1,14 @@
+{
+  "name": "tsnative-typescript-reference",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned TypeScript reference evaluator for tsnative conformance fixtures",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}
