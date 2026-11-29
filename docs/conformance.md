@@ -7,10 +7,12 @@ This document defines the M5 build-reproducibility and cross-language conformanc
 | Component | Version | Pin location |
 | --- | --- | --- |
 | Rust | 1.93.1 (`rustfmt`) | `rust-toolchain.toml` |
-| LLVM/Clang | 15.0.7 | CI install step, `TSNATIVE_EXPECTED_CLANG_VERSION` |
-| LLD | 15.0.7 | CI install step, `TSNATIVE_EXPECTED_LLD_VERSION` |
+| LLVM/Clang | 15.0.7 (`1:15.0.7-14build3`) | CI install step, `TSNATIVE_EXPECTED_CLANG_VERSION` |
+| LLD | 15.0.7 (`1:15.0.7-14build3`) | CI install step, `TSNATIVE_EXPECTED_LLD_VERSION` |
 | `tsnative-support` | 1.0.0 (ABI 1) | `tsnative-support/VERSION`, `runtime.h` |
 | Node.js (TypeScript reference) | 24.16.0 | CI install step |
+| TypeScript | 5.9.3 | `tests/conformance/typescript/package.json`, lockfile |
+| `@types/node` | 24.19.4 | `tests/conformance/typescript/package.json`, lockfile |
 | Go (Go reference) | 1.26.11 | CI install step |
 
 The pinned CI host target is `x86_64-unknown-linux-gnu`. The compiler also detects
@@ -18,6 +20,8 @@ The pinned CI host target is `x86_64-unknown-linux-gnu`. The compiler also detec
 verified in CI.
 
 `tsnative doctor` reports and enforces the Rust, Clang, LLD, and support-library versions.
+CI installs the exact Ubuntu package versions above and runs `cargo run -p tsnative-cli -- doctor`
+before any test suite, so the `TSNATIVE_EXPECTED_*` variables are actually enforced.
 The linker version is checked only when LLD is selected. Override the expected versions
 with `TSNATIVE_EXPECTED_CLANG_VERSION` and `TSNATIVE_EXPECTED_LLD_VERSION` when using
 an equivalent local installation. Override the executables with `TSNATIVE_CLANG` and
@@ -103,18 +107,23 @@ in `tests/conformance/regressions/` and are also loaded by the conformance suite
 ## Reference implementations
 
 - Rust: `crates/conformance/src/eval.rs` and `crates/conformance/src/main.rs`.
-- TypeScript: `tests/conformance/typescript/main.mjs`.
+- TypeScript: `tests/conformance/typescript/main.ts`, compiled with pinned TypeScript 5.9.3
+  to `target/conformance/typescript/main.js`.
 - Go: `tests/conformance/go/main.go`.
 - Native: the `tsnative` binary built from `crates/cli`.
 
 Each reference implementation is a small independent evaluator for the documented
 subset. The harness in `crates/conformance/src/runner.rs` runs all four implementations
 against every fixture and compares stdout and exit code. The Go runner is built once
-into `target/conformance/tsnative-go-reference`.
+into `target/conformance/tsnative-go-reference`; the TypeScript runner is installed with
+`npm ci`, typechecked with `tsc --noEmit`, and built with `tsc` before any fixture runs.
 
 ## Running tests locally
 
 ```sh
+cargo run -p tsnative-cli -- doctor
+npm ci --prefix tests/conformance/typescript
+npm run typecheck --prefix tests/conformance/typescript
 cargo fmt --all -- --check
 cargo test --workspace
 
@@ -127,13 +136,13 @@ Individual references can be debugged directly:
 
 ```sh
 cargo run -q -p tsnative-conformance-rust -- tests/conformance/fixtures/fib10.ts
-node tests/conformance/typescript/main.mjs tests/conformance/fixtures/fib10.ts
+node target/conformance/typescript/main.js tests/conformance/fixtures/fib10.ts
 (cd tests/conformance/go && go build -o ../../../target/conformance/tsnative-go-reference .)
 target/conformance/tsnative-go-reference tests/conformance/fixtures/fib10.ts
 ```
 
-The test harness builds the Go runner automatically; the command above is only for
-manual debugging.
+The test harness builds the TypeScript and Go runners automatically; the commands above
+are only for manual debugging.
 
 ## Reproducing failures
 
@@ -147,9 +156,17 @@ manual debugging.
 
 ## Supported domain and limitations
 
-- Property inputs are small integer-valued `f64` expressions using `+`, `-`, `*`, exact
-  `/`, `<`, `==`, `if`, functions, and recursion. Division by zero, `NaN`, infinities,
-  and negative zero are not used as generated inputs.
+- Canonical fixtures additionally cover operator precedence, parentheses, fractional and
+  large/small magnitudes, negative results, boolean equality (compiled as `icmp eq i1`),
+  nested branches, deeper recursion, and malformed/rejected programs.
+- The deterministic property generator produces 64 compositional programs from the same
+  seed. Invariants checked before comparison are: regeneration is byte-identical, every
+  generated program type-checks, every result is finite, and the Rust reference agrees
+  with the expected canonical stdout. Divisors are nonzero literals; `NaN`, infinities,
+  and negative zero are not generated.
+- On a property failure, the harness applies deterministic AST shrinking, recomputes the
+  expected value from the Rust reference, and preserves the smallest failing program as
+  a regression fixture tagged with `shrink-<count>`.
 - The subset has no loops, strings, objects, arrays, modules, or exception handling;
   conformance fixtures do not expand that domain.
 - Rejection fixtures check stable exit behavior and empty stdout, not diagnostic text.

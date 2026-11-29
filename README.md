@@ -21,7 +21,7 @@ Requirements:
 
 - Rust 1.93.1, as pinned by `rust-toolchain.toml`
 - Clang/LLVM 15.0.7 and LLD 15.0.7 on `PATH`
-- Node.js 24.16.0 and Go 1.26.11 for the conformance references
+- Node.js 24.16.0 and Go 1.26.11 for the conformance references, with pinned TypeScript 5.9.3 installed by `npm ci`
 - A supported host target (`x86_64-unknown-linux-gnu` in CI)
 
 Check the local toolchain:
@@ -112,6 +112,9 @@ Background research is archived in [docs/research](docs/research/README.md).
 Run formatting and all tests:
 
 ```sh
+cargo run -p tsnative-cli -- doctor
+npm ci --prefix tests/conformance/typescript
+npm run typecheck --prefix tests/conformance/typescript
 cargo fmt --all
 cargo fmt --all -- --check
 cargo test --workspace

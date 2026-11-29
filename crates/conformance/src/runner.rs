@@ -21,9 +21,9 @@ pub struct ImplementationOutcome {
 }
 
 pub struct SuiteRunner {
-    repo_root: PathBuf,
     tsnative: PathBuf,
     go_runner: PathBuf,
+    typescript_runner: PathBuf,
     work_root: PathBuf,
 }
 
@@ -51,10 +51,33 @@ impl SuiteRunner {
         if !status.success() {
             return Err("go build failed for the conformance reference runner".to_owned());
         }
+        let typescript_runner = conformance_root.join("typescript/main.js");
+        if let Some(parent) = typescript_runner.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+        }
+        let typescript_module = repo_root.join("tests/conformance/typescript");
+        for arguments in [
+            &["ci"][..],
+            &["run", "typecheck"][..],
+            &["run", "build"][..],
+        ] {
+            let status = Command::new("npm")
+                .current_dir(&typescript_module)
+                .args(arguments)
+                .status()
+                .map_err(|error| format!("cannot start npm: {error}"))?;
+            if !status.success() {
+                return Err(format!(
+                    "npm {} failed for the TypeScript reference runner",
+                    arguments.join(" ")
+                ));
+            }
+        }
         Ok(Self {
-            repo_root,
             tsnative: tsnative.to_path_buf(),
             go_runner,
+            typescript_runner,
             work_root: conformance_root.join("cases"),
         })
     }
@@ -128,13 +151,12 @@ impl SuiteRunner {
             implementation: "rust",
             outcome: rust_outcome(&fixture.source),
         }];
-        let typescript_script = self.repo_root.join("tests/conformance/typescript/main.mjs");
         outcomes.push(ImplementationOutcome {
             implementation: "typescript",
             outcome: command_outcome(
                 Command::new("node")
                     .current_dir(&work_dir)
-                    .arg(&typescript_script)
+                    .arg(&self.typescript_runner)
                     .arg(&fixture_path),
             )?,
         });

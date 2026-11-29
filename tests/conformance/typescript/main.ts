@@ -1,16 +1,93 @@
 import { readFileSync } from "node:fs";
 
+type TokenKind =
+  | "Identifier"
+  | "Unsupported"
+  | "Number"
+  | "True"
+  | "False"
+  | "Function"
+  | "If"
+  | "Else"
+  | "Return"
+  | "NumberType"
+  | "BooleanType"
+  | "LeftParen"
+  | "RightParen"
+  | "LeftBrace"
+  | "RightBrace"
+  | "Colon"
+  | "Comma"
+  | "Semicolon"
+  | "Plus"
+  | "Minus"
+  | "Star"
+  | "Slash"
+  | "LessThan"
+  | "EqualEqual"
+  | "Eof";
+
+type BinaryOperator = "Plus" | "Minus" | "Star" | "Slash" | "LessThan" | "EqualEqual";
+type TypeName = "number" | "boolean";
+type Value = number | boolean;
+
+interface Token {
+  kind: TokenKind;
+  value?: string | number;
+}
+
+type Expression =
+  | { kind: "Number"; value: number }
+  | { kind: "Boolean"; value: boolean }
+  | { kind: "Name"; name: string }
+  | { kind: "Binary"; left: Expression; operator: BinaryOperator; right: Expression }
+  | { kind: "Call"; name: string; args: Expression[] };
+
+type Statement =
+  | { kind: "Return"; value: Expression }
+  | { kind: "If"; condition: Expression; thenBody: Statement[]; elseBody: Statement[] };
+
+interface FunctionDefinition {
+  name: string;
+  parameters: Array<[string, TypeName]>;
+  returnType: TypeName;
+  body: Statement[];
+}
+
+interface FunctionSignature {
+  parameters: TypeName[];
+  returnType: TypeName;
+}
+
 const UNSUPPORTED = new Set([
-  "any", "eval", "import", "export", "async", "await", "throw", "try", "catch",
-  "for", "while", "switch", "class", "new", "Proxy", "Reflect",
+  "any",
+  "eval",
+  "import",
+  "export",
+  "async",
+  "await",
+  "throw",
+  "try",
+  "catch",
+  "for",
+  "while",
+  "switch",
+  "class",
+  "new",
+  "Proxy",
+  "Reflect",
 ]);
 
-function fail(message) {
+function fail(message: string): never {
   throw new Error(message);
 }
 
-function lex(source) {
-  const tokens = [];
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function lex(source: string): Token[] {
+  const tokens: Token[] = [];
   let position = 0;
   while (position < source.length) {
     const character = source[position];
@@ -18,8 +95,8 @@ function lex(source) {
       position += 1;
       continue;
     }
-    let kind;
-    let value;
+    let kind: TokenKind;
+    let value: string | number | undefined;
     if (/[A-Za-z_]/.test(character)) {
       const start = position;
       position += 1;
@@ -29,9 +106,15 @@ function lex(source) {
         tokens.push({ kind: "Unsupported", value: word });
         continue;
       }
-      const keywords = {
-        function: "Function", if: "If", else: "Else", return: "Return",
-        true: "True", false: "False", number: "NumberType", boolean: "BooleanType",
+      const keywords: Record<string, TokenKind> = {
+        function: "Function",
+        if: "If",
+        else: "Else",
+        return: "Return",
+        true: "True",
+        false: "False",
+        number: "NumberType",
+        boolean: "BooleanType",
       };
       kind = keywords[word] ?? "Identifier";
       value = word;
@@ -48,13 +131,22 @@ function lex(source) {
       position += 2;
       kind = "EqualEqual";
     } else {
-      const simple = {
-        "(": "LeftParen", ")": "RightParen", "{": "LeftBrace", "}": "RightBrace",
-        ":": "Colon", ",": "Comma", ";": "Semicolon", "+": "Plus", "-": "Minus",
-        "*": "Star", "/": "Slash", "<": "LessThan",
+      const simple: Record<string, TokenKind> = {
+        "(": "LeftParen",
+        ")": "RightParen",
+        "{": "LeftBrace",
+        "}": "RightBrace",
+        ":": "Colon",
+        ",": "Comma",
+        ";": "Semicolon",
+        "+": "Plus",
+        "-": "Minus",
+        "*": "Star",
+        "/": "Slash",
+        "<": "LessThan",
       };
-      if (!simple[character]) fail(`unexpected character: ${character}`);
       kind = simple[character];
+      if (kind === undefined) fail(`unexpected character: ${character}`);
       position += 1;
     }
     tokens.push({ kind, value });
@@ -64,39 +156,44 @@ function lex(source) {
 }
 
 class Parser {
-  constructor(tokens) {
+  private readonly tokens: Token[];
+  private position = 0;
+
+  constructor(tokens: Token[]) {
     this.tokens = tokens;
-    this.position = 0;
   }
 
-  current() {
+  private current(): Token {
     return this.tokens[this.position];
   }
 
-  take(kind) {
+  private take(kind: TokenKind): boolean {
     if (this.current().kind !== kind) return false;
     this.position += 1;
     return true;
   }
 
-  expect(kind) {
+  private expect(kind: TokenKind): Token {
     if (!this.take(kind)) fail(`expected ${kind}`);
     return this.tokens[this.position - 1];
   }
 
-  rejectUnsupported() {
-    if (this.current().kind === "Unsupported") fail(`unsupported syntax: ${this.current().value}`);
+  private rejectUnsupported(): void {
+    if (this.current().kind === "Unsupported") {
+      fail(`unsupported syntax: ${String(this.current().value)}`);
+    }
   }
 
-  identifier() {
+  private identifier(): string {
     if (this.current().kind !== "Identifier") fail("expected identifier");
     const value = this.current().value;
+    if (typeof value !== "string") fail("expected identifier");
     this.position += 1;
     return value;
   }
 
-  parseProgram() {
-    const functions = [];
+  parseProgram(): FunctionDefinition[] {
+    const functions: FunctionDefinition[] = [];
     while (this.current().kind !== "Eof") {
       this.rejectUnsupported();
       functions.push(this.parseFunction());
@@ -104,11 +201,11 @@ class Parser {
     return functions;
   }
 
-  parseFunction() {
+  private parseFunction(): FunctionDefinition {
     this.expect("Function");
     const name = this.identifier();
     this.expect("LeftParen");
-    const parameters = [];
+    const parameters: Array<[string, TypeName]> = [];
     if (this.current().kind !== "RightParen") {
       for (;;) {
         const parameter = this.identifier();
@@ -126,17 +223,17 @@ class Parser {
     return { name, parameters, returnType, body };
   }
 
-  parseType() {
+  private parseType(): TypeName {
     if (this.current().kind === "Unsupported") {
-      fail(`unsupported type or construct: ${this.current().value}`);
+      fail(`unsupported type or construct: ${String(this.current().value)}`);
     }
     if (this.take("NumberType")) return "number";
     if (this.take("BooleanType")) return "boolean";
-    fail("expected number or boolean type");
+    return fail("expected number or boolean type");
   }
 
-  parseStatements(closing) {
-    const statements = [];
+  private parseStatements(closing: TokenKind): Statement[] {
+    const statements: Statement[] = [];
     while (this.current().kind !== closing) {
       if (this.current().kind === "Eof") fail("expected closing brace");
       statements.push(this.parseStatement());
@@ -144,7 +241,7 @@ class Parser {
     return statements;
   }
 
-  parseStatement() {
+  private parseStatement(): Statement {
     this.rejectUnsupported();
     if (this.take("Return")) {
       const value = this.parseExpression();
@@ -158,7 +255,7 @@ class Parser {
       this.expect("LeftBrace");
       const thenBody = this.parseStatements("RightBrace");
       this.expect("RightBrace");
-      let elseBody = [];
+      let elseBody: Statement[] = [];
       if (this.take("Else")) {
         this.expect("LeftBrace");
         elseBody = this.parseStatements("RightBrace");
@@ -166,18 +263,18 @@ class Parser {
       }
       return { kind: "If", condition, thenBody, elseBody };
     }
-    fail("expected return or if statement");
+    return fail("expected return or if statement");
   }
 
-  parseExpression() {
+  parseExpression(): Expression {
     return this.parseBinary(0);
   }
 
-  parseBinary(minimumPrecedence) {
+  private parseBinary(minimumPrecedence: number): Expression {
     let left = this.parsePrimary();
     for (;;) {
       const operator = this.binaryOperator();
-      if (!operator || operator.precedence < minimumPrecedence) break;
+      if (operator === null || operator.precedence < minimumPrecedence) break;
       this.position += 1;
       const right = this.parseBinary(operator.precedence + 1);
       left = { kind: "Binary", left, operator: operator.kind, right };
@@ -185,27 +282,36 @@ class Parser {
     return left;
   }
 
-  binaryOperator() {
-    const precedence = {
-      EqualEqual: 1, LessThan: 1, Plus: 2, Minus: 2, Star: 3, Slash: 3,
+  private binaryOperator(): { kind: BinaryOperator; precedence: number } | null {
+    const precedence: Partial<Record<TokenKind, number>> = {
+      EqualEqual: 1,
+      LessThan: 1,
+      Plus: 2,
+      Minus: 2,
+      Star: 3,
+      Slash: 3,
     };
     const kind = this.current().kind;
-    return precedence[kind] ? { kind, precedence: precedence[kind] } : null;
+    const value = precedence[kind];
+    if (value === undefined) return null;
+    return { kind: kind as BinaryOperator, precedence: value };
   }
 
-  parsePrimary() {
+  private parsePrimary(): Expression {
     const token = this.current();
-    if (token.kind === "Number" || token.kind === "True" || token.kind === "False") {
+    if (token.kind === "Number") {
       this.position += 1;
-      return {
-        kind: token.kind === "Number" ? "Number" : "Boolean",
-        value: token.kind === "Number" ? token.value : token.kind === "True",
-      };
+      if (typeof token.value !== "number") fail("invalid number literal");
+      return { kind: "Number", value: token.value };
+    }
+    if (token.kind === "True" || token.kind === "False") {
+      this.position += 1;
+      return { kind: "Boolean", value: token.kind === "True" };
     }
     if (token.kind === "Identifier") {
-      this.position += 1;
-      if (!this.take("LeftParen")) return { kind: "Name", name: token.value };
-      const args = [];
+      const name = this.identifier();
+      if (!this.take("LeftParen")) return { kind: "Name", name };
+      const args: Expression[] = [];
       if (this.current().kind !== "RightParen") {
         for (;;) {
           args.push(this.parseExpression());
@@ -213,7 +319,7 @@ class Parser {
         }
       }
       this.expect("RightParen");
-      return { kind: "Call", name: token.value, args };
+      return { kind: "Call", name, args };
     }
     if (token.kind === "LeftParen") {
       this.position += 1;
@@ -221,13 +327,13 @@ class Parser {
       this.expect("RightParen");
       return expression;
     }
-    if (token.kind === "Unsupported") fail(`unsupported syntax: ${token.value}`);
-    fail("expected expression");
+    if (token.kind === "Unsupported") fail(`unsupported syntax: ${String(token.value)}`);
+    return fail("expected expression");
   }
 }
 
-function checkProgram(functions) {
-  const signatures = new Map();
+function checkProgram(functions: FunctionDefinition[]): void {
+  const signatures = new Map<string, FunctionSignature>();
   for (const fn of functions) {
     if (signatures.has(fn.name)) fail(`duplicate function: ${fn.name}`);
     signatures.set(fn.name, {
@@ -240,7 +346,7 @@ function checkProgram(functions) {
     fail("native programs require main(): number");
   }
   for (const fn of functions) {
-    const locals = new Map();
+    const locals = new Map<string, TypeName>();
     for (const [name, ty] of fn.parameters) {
       if (locals.has(name)) fail(`duplicate parameter: ${name}`);
       locals.set(name, ty);
@@ -250,7 +356,12 @@ function checkProgram(functions) {
   }
 }
 
-function checkStatements(statements, locals, signatures, returnType) {
+function checkStatements(
+  statements: Statement[],
+  locals: Map<string, TypeName>,
+  signatures: Map<string, FunctionSignature>,
+  returnType: TypeName,
+): void {
   for (const statement of statements) {
     if (statement.kind === "Return") {
       if (checkExpression(statement.value, locals, signatures) !== returnType) {
@@ -266,20 +377,29 @@ function checkStatements(statements, locals, signatures, returnType) {
   }
 }
 
-function checkExpression(expression, locals, signatures) {
+function checkExpression(
+  expression: Expression,
+  locals: Map<string, TypeName>,
+  signatures: Map<string, FunctionSignature>,
+): TypeName {
   switch (expression.kind) {
-    case "Number": return "number";
-    case "Boolean": return "boolean";
+    case "Number":
+      return "number";
+    case "Boolean":
+      return "boolean";
     case "Name": {
-      if (!locals.has(expression.name)) fail(`unknown name: ${expression.name}`);
-      return locals.get(expression.name);
+      const type = locals.get(expression.name);
+      if (type === undefined) fail(`unknown name: ${expression.name}`);
+      return type;
     }
     case "Binary": {
       const left = checkExpression(expression.left, locals, signatures);
       const right = checkExpression(expression.right, locals, signatures);
       if (left !== right) fail("binary operands must have matching types");
-      const numeric = ["Plus", "Minus", "Star", "Slash", "LessThan"].includes(expression.operator);
-      if (numeric && left !== "number") fail("numeric operator requires number operands");
+      const numeric: BinaryOperator[] = ["Plus", "Minus", "Star", "Slash", "LessThan"];
+      if (numeric.includes(expression.operator) && left !== "number") {
+        fail("numeric operator requires number operands");
+      }
       return expression.operator === "EqualEqual" || expression.operator === "LessThan"
         ? "boolean"
         : "number";
@@ -297,30 +417,44 @@ function checkExpression(expression, locals, signatures) {
       });
       return signature.returnType;
     }
+    default:
+      return fail("unsupported expression");
   }
 }
 
-function definitelyReturns(statements) {
+function definitelyReturns(statements: Statement[]): boolean {
   return statements.some((statement) => {
     if (statement.kind === "Return") return true;
-    return statement.elseBody.length > 0
-      && definitelyReturns(statement.thenBody)
-      && definitelyReturns(statement.elseBody);
+    return (
+      statement.elseBody.length > 0 &&
+      definitelyReturns(statement.thenBody) &&
+      definitelyReturns(statement.elseBody)
+    );
   });
 }
 
-function evaluate(functions, name, args, depth) {
+function evaluate(
+  functions: FunctionDefinition[],
+  name: string,
+  args: Value[],
+  depth: number,
+): Value {
   if (depth > 256) fail("call depth exceeded");
   const fn = functions.find((candidate) => candidate.name === name);
   if (!fn) fail(`unknown function: ${name}`);
-  const environment = new Map();
+  const environment = new Map<string, Value>();
   fn.parameters.forEach(([parameter], index) => environment.set(parameter, args[index]));
   const result = evaluateStatements(functions, fn.body, environment, depth + 1);
   if (result === null) fail(`function ${name} did not return a value`);
   return result;
 }
 
-function evaluateStatements(functions, statements, environment, depth) {
+function evaluateStatements(
+  functions: FunctionDefinition[],
+  statements: Statement[],
+  environment: Map<string, Value>,
+  depth: number,
+): Value | null {
   for (const statement of statements) {
     if (statement.kind === "Return") {
       return evaluateExpression(functions, statement.value, environment, depth);
@@ -334,37 +468,53 @@ function evaluateStatements(functions, statements, environment, depth) {
   return null;
 }
 
-function evaluateExpression(functions, expression, environment, depth) {
+function evaluateExpression(
+  functions: FunctionDefinition[],
+  expression: Expression,
+  environment: Map<string, Value>,
+  depth: number,
+): Value {
   switch (expression.kind) {
     case "Number":
     case "Boolean":
       return expression.value;
-    case "Name":
-      if (!environment.has(expression.name)) fail(`unknown name: ${expression.name}`);
-      return environment.get(expression.name);
+    case "Name": {
+      const value = environment.get(expression.name);
+      if (value === undefined) fail(`unknown name: ${expression.name}`);
+      return value;
+    }
     case "Binary": {
       const left = evaluateExpression(functions, expression.left, environment, depth);
       const right = evaluateExpression(functions, expression.right, environment, depth);
       switch (expression.operator) {
-        case "Plus": return left + right;
-        case "Minus": return left - right;
-        case "Star": return left * right;
-        case "Slash": return left / right;
-        case "LessThan": return left < right;
-        case "EqualEqual": return left === right;
+        case "Plus":
+          return (left as number) + (right as number);
+        case "Minus":
+          return (left as number) - (right as number);
+        case "Star":
+          return (left as number) * (right as number);
+        case "Slash":
+          return (left as number) / (right as number);
+        case "LessThan":
+          return (left as number) < (right as number);
+        case "EqualEqual":
+          return left === right;
+        default:
+          return fail(`invalid operator: ${expression.operator}`);
       }
-      fail(`invalid operator: ${expression.operator}`);
-      break;
     }
     case "Call": {
       const args = expression.args.map((argument) =>
-        evaluateExpression(functions, argument, environment, depth));
+        evaluateExpression(functions, argument, environment, depth),
+      );
       return evaluate(functions, expression.name, args, depth);
     }
+    default:
+      return fail("unsupported expression");
   }
 }
 
-function canonical(value) {
+function canonicalNumber(value: number): string {
   if (Number.isNaN(value)) return "nan";
   if (value === Infinity) return "inf";
   if (value === -Infinity) return "-inf";
@@ -388,7 +538,7 @@ function canonical(value) {
   return `${prefix}${mantissa}e${exponentSign}${magnitude}`;
 }
 
-function sourceFromDocument(document) {
+function sourceFromDocument(document: string): string {
   let source = "";
   let inHeader = true;
   for (const line of document.split("\n")) {
@@ -400,18 +550,18 @@ function sourceFromDocument(document) {
   return source;
 }
 
-function main() {
+function main(): void {
   const path = process.argv[2];
   if (!path || process.argv.length > 3) {
-    process.stderr.write("usage: node main.mjs <fixture.ts>\n");
+    process.stderr.write("usage: node main.js <fixture.ts>\n");
     process.exitCode = 2;
     return;
   }
-  let document;
+  let document: string;
   try {
     document = readFileSync(path, "utf8");
   } catch (error) {
-    process.stderr.write(`error: cannot read ${path}: ${error.message}\n`);
+    process.stderr.write(`error: cannot read ${path}: ${errorMessage(error)}\n`);
     process.exitCode = 1;
     return;
   }
@@ -420,9 +570,9 @@ function main() {
     checkProgram(functions);
     const value = evaluate(functions, "main", [], 0);
     if (typeof value !== "number") fail("main must return a number");
-    process.stdout.write(`${canonical(value)}\n`);
+    process.stdout.write(`${canonicalNumber(value)}\n`);
   } catch (error) {
-    process.stderr.write(`error: ${error.message}\n`);
+    process.stderr.write(`error: ${errorMessage(error)}\n`);
     process.exitCode = 1;
   }
 }
