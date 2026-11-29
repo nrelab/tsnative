@@ -2,7 +2,8 @@
 
 TSNative is an experimental ahead-of-time compiler for a deliberately small, statically typed TypeScript subset. It lowers supported source programs to typed HIR, checked CFG/SSA MIR, LLVM IR, and native executables without Node.js, V8, or a JavaScript interpreter.
 
-The project currently targets the host macOS x86_64 environment and uses Clang as the native linker.
+The project targets the detected host (CI pins `x86_64-unknown-linux-gnu`; macOS
+`x86_64` and `aarch64` hosts are also recognized) and uses Clang with LLD as the native toolchain.
 
 ## Status
 
@@ -19,8 +20,9 @@ The implementation is intentionally an MVP. The supported language is narrow, an
 Requirements:
 
 - Rust 1.93.1, as pinned by `rust-toolchain.toml`
-- Clang on `PATH`
-- macOS x86_64 for the current native build path
+- Clang/LLVM 15.0.7 and LLD 15.0.7 on `PATH`
+- Node.js 24.16.0 and Go 1.26.11 for the conformance references
+- A supported host target (`x86_64-unknown-linux-gnu` in CI)
 
 Check the local toolchain:
 
@@ -59,11 +61,16 @@ Inspect generated LLVM IR:
 cargo run -q -p tsnative-cli -- emit-ir tests/fixtures/fib_main.ts
 ```
 
-Check deterministic output by building twice:
+Check deterministic output by building twice in clean directories with different
+source paths:
 
 ```sh
 cargo run -q -p tsnative-cli -- repro-check tests/fixtures/fib_main.ts
 ```
+
+The check disables linker build IDs, fixes the IR module identity, pins a Clang random
+seed, and reports the first difference without stripping unrelated metadata. See
+[docs/conformance.md](docs/conformance.md) for the normalization rules.
 
 ## CLI
 
@@ -97,7 +104,7 @@ The current subset supports:
 
 Unsupported constructs are rejected with stable syntax or type diagnostics. Current rejected areas include `any`, dynamic imports, `eval`, `Proxy`, `Reflect`, exceptions, async/generators, loops, and dynamic object behavior.
 
-See [docs/subset.md](docs/subset.md) for the semantic contract and [docs/abi.md](docs/abi.md) for the support ABI.
+See [docs/subset.md](docs/subset.md) for the semantic contract, [docs/abi.md](docs/abi.md) for the support ABI, and [docs/conformance.md](docs/conformance.md) for reproducible builds and conformance tests.
 Background research is archived in [docs/research](docs/research/README.md).
 
 ## Development
@@ -110,6 +117,14 @@ cargo fmt --all -- --check
 cargo test --workspace
 ```
 
+The M5 suites can also be run individually:
+
+```sh
+cargo test -p tsnative-cli --test reproducibility
+cargo test -p tsnative-cli --test conformance
+cargo test -p tsnative-cli --test properties
+```
+
 The workspace crates are organized as:
 
 - `tsnative-syntax`: source parsing and syntax diagnostics.
@@ -117,6 +132,7 @@ The workspace crates are organized as:
 - `tsnative-hir`: typed high-level representation.
 - `tsnative-mir`: CFG/SSA MIR, verifier, and reference evaluator.
 - `tsnative-codegen`: LLVM IR emission.
+- `tsnative-conformance`: independent Rust reference evaluator and test harness.
 - `tsnative-driver`: target triple handling.
 - `tsnative-cli`: command-line orchestration.
 - `tsnative-support`: minimal native startup and ABI support.

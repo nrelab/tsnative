@@ -7,6 +7,7 @@ name = "tsnative-cli"
 version = "0.1.0"
 dependencies = [
  "tsnative-codegen",
+ "tsnative-conformance",
  "tsnative-driver",
  "tsnative-hir",
  "tsnative-mir",
@@ -23,6 +24,10 @@ dependencies = [
  "tsnative-syntax",
  "tsnative-typecheck",
 ]
+
+[[package]]
+name = "tsnative-conformance"
+version = "0.1.0"
 
 [[package]]
 name = "tsnative-driver"

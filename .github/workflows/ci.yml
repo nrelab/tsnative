@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    paths:
+      - "**/*.rs"
+      - "**/*.ts"
+      - "**/*.mjs"
+      - "**/*.go"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "tsnative-support/**"
+      - "tests/**"
+      - "docs/**"
+      - "README.md"
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - "**/*.rs"
+      - "**/*.ts"
+      - "**/*.mjs"
+      - "**/*.go"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "tsnative-support/**"
+      - "tests/**"
+      - "docs/**"
+      - "README.md"
+      - ".github/workflows/**"
+
+env:
+  CARGO_TERM_COLOR: always
+  TSNATIVE_CLANG: clang
+  TSNATIVE_LINKER: lld
+  TSNATIVE_EXPECTED_CLANG_VERSION: 15.0.7
+  TSNATIVE_EXPECTED_LLD_VERSION: 15.0.7
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pinned LLVM/Clang and LLD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-15 lld-15
+          mkdir -p "$RUNNER_TEMP/tsnative-bin"
+          ln -sf /usr/bin/clang-15 "$RUNNER_TEMP/tsnative-bin/clang"
+          ln -sf /usr/bin/ld.lld-15 "$RUNNER_TEMP/tsnative-bin/ld.lld"
+          echo "$RUNNER_TEMP/tsnative-bin" >> "$GITHUB_PATH"
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.93.1
+          components: rustfmt
+
+      - name: Install pinned Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+
+      - name: Install pinned Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.11
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Unit tests
+        run: cargo test --workspace --lib --bins
+
+      - name: Deterministic build verification
+        run: cargo test -p tsnative-cli --test reproducibility
+
+      - name: Cross-language conformance
+        run: cargo test -p tsnative-cli --test conformance
+
+      - name: Property-based conformance
+        run: cargo test -p tsnative-cli --test properties
